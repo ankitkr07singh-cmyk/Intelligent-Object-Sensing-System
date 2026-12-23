@@ -1,0 +1,94 @@
+/*
+  Intelligent Object Sensing System
+  Arduino Uno + HC-SR04 ultrasonic + IR obstacle sensor + 16x2 LCD (16 pin)
+
+  HC-SR04 : VCC->5V  GND->GND  TRIG->D9  ECHO->D10
+  IR      : VCC->5V  GND->GND  OUT->D2
+  LCD 16pin: RS->D12 E->D11 D4->D6 D5->D5 D6->D4 D7->D3 RW->GND
+
+  Library : "LiquidCrystal" (built into Arduino IDE)
+*/
+
+#include <LiquidCrystal.h>
+
+const byte IR_PIN   = 2;
+const byte TRIG_PIN = 9;
+const byte ECHO_PIN = 10;
+
+const int VERY_CLOSE_CM = 10;
+const int NEAR_CM       = 30;
+const int AHEAD_CM      = 100;
+
+LiquidCrystal lcd(12, 11, 6, 5, 4, 3);  // RS, E, D4, D5, D6, D7
+
+unsigned int objectCount = 0;
+bool lastIr = false;
+
+// Returns distance in cm, or -1 if no echo
+int readDistance() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  unsigned long duration = pulseIn(ECHO_PIN, HIGH, 30000UL);
+  if (duration == 0) return -1;
+  return duration * 0.0343 / 2;
+}
+
+// Prints a full 16-character row so old text is cleared
+void printRow(byte row, const char *text) {
+  char buffer[17];
+  snprintf(buffer, sizeof(buffer), "%-16s", text);
+  lcd.setCursor(0, row);
+  lcd.print(buffer);
+}
+
+void setup() {
+  pinMode(IR_PIN, INPUT);
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  Serial.begin(9600);
+
+  lcd.begin(16, 2);
+  printRow(0, "Object Sensing");
+  printRow(1, "System Ready");
+  delay(2000);
+}
+
+void loop() {
+  int distance = readDistance();
+  bool ir = (digitalRead(IR_PIN) == LOW);   // most IR modules give LOW on detection
+
+  // Count each new object seen by the IR sensor
+  if (ir && !lastIr) objectCount++;
+  lastIr = ir;
+
+  char line1[17];
+  if (distance < 0)
+    snprintf(line1, sizeof(line1), "D:---   Cnt:%u", objectCount);
+  else
+    snprintf(line1, sizeof(line1), "D:%dcm Cnt:%u", distance, objectCount);
+
+  const char *status;
+  if (ir && distance >= 0 && distance <= VERY_CLOSE_CM)
+    status = "VERY CLOSE!";
+  else if (ir)
+    status = "IR: OBJECT";
+  else if (distance >= 0 && distance <= NEAR_CM)
+    status = "OBJECT NEAR";
+  else if (distance >= 0 && distance <= AHEAD_CM)
+    status = "OBJECT AHEAD";
+  else
+    status = "PATH CLEAR";
+
+  printRow(0, line1);
+  printRow(1, status);
+
+  Serial.print(line1);
+  Serial.print(" | ");
+  Serial.println(status);
+
+  delay(200);
+}
